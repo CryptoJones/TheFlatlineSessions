@@ -1,0 +1,13 @@
+# generated artifacts
+output/
+*.mp4
+*.wav
+*.mid
+*.png
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
