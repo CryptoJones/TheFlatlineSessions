@@ -1,3 +1,5 @@
+<p align="center"><em>Proudly Made in Nebraska. Go Big Red! 🌽 <a href="https://xkcd.com/2347/">https://xkcd.com/2347/</a></em></p>
+
 # The Flatline Sessions
 
 A tiny, dependency-light toolkit for generating **long lo-fi "study with me" movies**
@@ -16,6 +18,8 @@ Two engines and a builder:
 | `ascii_anim.py` | Renders colored CP437/BBS-style ASCII-art **animation** (block glyphs, 16-color VGA-ish neon, rain, CRT bloom + scanlines), one looping scene at a time. | `output/<key>_ascii_loop.mp4` (+ a still `.png`) |
 | `lofi_midi.py` | Generates one lo-fi track per scene as **both** a real Standard MIDI File **and** a rendered audio loop — a numpy software synth (Rhodes-ish FM piano, warm pad, sine sub-bass, dusty swung drums) through a lo-fi master chain (tape wow/flutter, vinyl crackle, soft-clip saturation, side-chain pump). | `output/music/<key>.mid` + `output/music/<key>.wav` |
 | `build_movie.sh` | Loops each scene's clip to fill a time slice, scores it with that scene's lo-fi loop, and concatenates everything into one long movie. | `output/flatline_sessions_movie.mp4` |
+| `scene_gen.py` | Composes **procedurally generated** scenes instead of replaying the fixed set -- a layer stack built from the primitives in `ascii_anim`, every parameter drawn from the seed. Optionally steered by a source text. | scenes, on demand |
+| `render_scenes.py` | Renders a long run of `scene_gen` clips in parallel, resumably, piping frames straight into ffmpeg. Also measures scene distinctness. | `<out>/00000.mp4` ... |
 
 Everything is deterministic: each scene/track is seeded from its key, so re-running
 produces the same art and the same music.
@@ -94,6 +98,58 @@ FLATLINE_BASE=/mnt/scratch FLATLINE_FONT=/path/Menlo.ttc SLICE_SECONDS=1800 bash
 
 Keep the keys aligned between the two files (`ch01`, `ch02`, …) and `build_movie.sh`
 picks them up automatically from `lofi_midi.KEYS`.
+
+## Long movies: procedural scenes
+
+The 24 built-in scenes suit a scene-per-chapter movie. A six-hour one at ten
+seconds a scene needs a couple of *thousand*, so `scene_gen.py` composes them
+instead of replaying them:
+
+```bash
+# prove the scenes are distinct BEFORE spending hours rendering them
+python3 render_scenes.py --scenes 2331 --selfcheck 400
+
+# 2,331 ten-second clips across all your cores, resumable
+python3 render_scenes.py --scenes 2331 --out clips --jobs 22
+
+# let a source text choose what each scene depicts
+python3 render_scenes.py --scenes 2331 --out clips --text book.txt
+```
+
+Then concatenate the clips and mux your audio over the top:
+
+```bash
+ls clips/*.mp4 | sort | sed "s|^|file '$PWD/|; s|$|'|" > video.txt
+ffmpeg -f concat -safe 0 -i video.txt -c copy video_only.mp4
+ffmpeg -i video_only.mp4 -i audio.wav -c:v copy -c:a aac -b:a 256k \
+       -movflags +faststart -shortest movie.mp4
+```
+
+**Why not just re-seed the built-in scenes?** Because it does not work, and it
+fails quietly. Every `build_*()` takes a `seed`, but most of them draw fixed
+geometry off `ROWS`/`COLS` and never consult it -- measured across the set, the
+majority return a **mean pixel delta of 0.00** between two different seeds. What
+varies their look is randomness hashed from screen position and frame number,
+which the scene seed never reaches. You get thousands of clips and the same
+handful of pictures.
+
+**Distinctness is measured, not claimed.** `--selfcheck N` renders a sample,
+compares every pair as thumbnails, and reports the closest one:
+
+```
+sampled 400 scenes
+  closest pair      0.52
+  median pair       7.25
+  near-identical       0
+```
+
+It exits non-zero if any two scenes are indistinguishable, which is how the
+sparse `void` archetype got caught composing 2-4 layers from five options
+instead of always the same two.
+
+**Steering from a text** derives *parameters only* -- an archetype and some
+weather -- from the imagery in each passage. Nothing from the source is drawn
+on screen or copied into the output.
 
 ## The story behind it
 
